@@ -1,0 +1,54 @@
+# ============================================================================
+# GIT IGNORE - QuizIA
+# ============================================================================
+# Ce fichier dit à Git quels fichiers NE PAS tracker (secrets, dépendances, etc.)
+
+# --- ENVIRONNEMENT & SECRETS ---
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# --- DÉPENDANCES ---
+node_modules/
+/.pnp
+.pnp.js
+
+# --- BUILD & OUTPUT ---
+/.next/
+/out/
+/build/
+dist/
+
+# --- IDE ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# --- LOGS ---
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# --- PRISMA ---
+prisma/migrations/
+
+# --- OS ---
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+
+# --- ÉDITEUR ---
+*.sublime-project
+*.sublime-workspace
+.vscode-settings.json

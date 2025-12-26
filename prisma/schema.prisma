@@ -1,0 +1,218 @@
+// Documentation : https://www.prisma.io/docs/reference/api-reference/prisma-schema-reference
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+
+// ============================================================================
+// 1. MODEL : User (Utilisateurs - Étudiants + Admins)
+// ============================================================================
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String?
+  role          String    @default("student") // "student" ou "admin"
+  emailVerified DateTime?
+  
+  // Relations
+  userSubjectProgress UserSubjectProgress[]
+  exercises           Exercise[]
+  exerciseAttempts    ExerciseAttempt[]
+  aiCallsLogs         AiCallsLog[]
+  feedbackErrors      FeedbackError[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================================================
+// 2. MODEL : Subject (Matières : Maths, Anglais, Français, Physique)
+// ============================================================================
+model Subject {
+  id          Int    @id @default(autoincrement())
+  name        String // ex: "Mathématiques"
+  code        String @unique // ex: "MATH"
+  description String?
+  
+  // Relations
+  userSubjectProgress UserSubjectProgress[]
+  exercises           Exercise[]
+  aiCallsLogs         AiCallsLog[]
+  
+  createdAt DateTime @default(now())
+}
+
+// ============================================================================
+// 3. MODEL : UserSubjectProgress (Progression étudiant par matière)
+// ============================================================================
+// Ceci est LE CŒUR du système. Chaque ligne = progression d'un étudiant dans une matière
+model UserSubjectProgress {
+  id              Int   @id @default(autoincrement())
+  userId          String
+  subjectId       Int
+  
+  // Niveau actuel (1 à 5)
+  currentLevel    Int   @default(1) // Minimum 1, Maximum 5
+  
+  // Progression vers le prochain niveau
+  progressTowardNextLevel Int @default(0) // Nombre d'exercices réussis d'affilée
+  requiredSuccessesForNextLevel Int @default(3) // Nombre requis pour passer au niveau suivant
+  
+  // Statistiques
+  totalExercisesCompleted Int @default(0)
+  totalCorrectAnswers     Int @default(0)
+  
+  // Timestamps
+  lastDiagnosticAt DateTime?  // Quand le diagnostic a été lancé
+  lastAttemptAt    DateTime?  // Dernière tentative d'exercice
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  
+  // Clé unique : un étudiant = un suivi par matière
+  @@unique([userId, subjectId])
+  @@index([userId])
+  @@index([subjectId])
+}
+
+// ============================================================================
+// 4. MODEL : Exercise (Exercices générés par l'IA)
+// ============================================================================
+// Chaque exercice créé par l'IA est enregistré ici
+model Exercise {
+  id              String  @id @default(cuid())
+  userId          String
+  subjectId       Int
+  
+  // Contexte de création
+  levelAtGeneration Int   // Niveau de l'étudiant quand l'exercice a été généré
+  exerciseType    String  @default("practice") // "diagnostic", "practice", ou "review"
+  
+  // Contenu de l'exercice
+  question        String  // L'énoncé généré par l'IA
+  responseFormat  String  @default("open") // "open", "qcm", ou "numeric"
+  
+  // Métadonnées (en JSON, flexible - stocké en String pour SQLite)
+  metadata        String  @default("{}")  // ex: {"topic": "fractions", "difficulty": "medium"}
+  
+  // Relations
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject         Subject           @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  attempts        ExerciseAttempt[]
+  
+  createdAt DateTime @default(now())
+  
+  @@index([userId])
+  @@index([subjectId])
+}
+
+// ============================================================================
+// 5. MODEL : ExerciseAttempt (Tentatives de réponse aux exercices)
+// ============================================================================
+// Chaque fois qu'un étudiant répond à un exercice, c'est enregistré ici
+model ExerciseAttempt {
+  id              String  @id @default(cuid())
+  exerciseId      String
+  userId          String
+  
+  // Réponse et résultat
+  userAnswer      String  // Ce que l'étudiant a écrit
+  isCorrect       Boolean // true = correct, false = incorrect
+  score           Decimal? // Note numérique (optionnel)
+  
+  // Feedback de l'IA
+  aiFeedback      String  // Explication de l'IA
+  aiExpectedAnswer String? // La "bonne réponse" selon l'IA
+  errorCategory   String? // Catégorie d'erreur si incorrect
+  
+  // Relations
+  exercise        Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  
+  @@index([exerciseId])
+  @@index([userId])
+  @@index([isCorrect])
+}
+
+// ============================================================================
+// 6. MODEL : AiCallsLog (CRITIQUE - Logs de tous les appels IA)
+// ============================================================================
+// Ce modèle est ESSENTIEL pour le dashboard admin qui suit le budget
+model AiCallsLog {
+  id              String  @id @default(cuid())
+  userId          String? // Nullable car certains appels peuvent être système
+  subjectId       Int?    // Nullable si pas lié à une matière
+  
+  // Type d'action
+  actionType      String  // "diagnostic", "generate_exercise", "check_answer", "other"
+  
+  // Détails du modèle IA utilisé
+  model           String  // ex: "meta-llama/llama-3-8b-instruct"
+  
+  // Tokens consommés
+  promptTokens      Int @default(0)
+  completionTokens  Int @default(0)
+  totalTokens       Int @default(0)
+  
+  // Coût estimé en USD
+  estimatedCostUsd  Decimal @default(0)
+  
+  // Statut de l'appel
+  status          String  @default("success") // "success", "error", "timeout", "rate_limited"
+  errorMessage    String? // Si erreur
+  
+  // Performance
+  responseTimeMs  Int?    // Temps de réponse en millisecondes
+  
+  // Relations
+  user            User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  subject         Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  
+  createdAt DateTime @default(now())
+  
+  @@index([userId])
+  @@index([actionType])
+  @@index([model])
+  @@index([createdAt])
+  @@index([status])
+}
+
+// ============================================================================
+// 7. MODEL : FeedbackError (Optionnel - Logs des erreurs système)
+// ============================================================================
+model FeedbackError {
+  id            String  @id @default(cuid())
+  userId        String?
+  exerciseId    String?
+  attemptId     String? // Référence à ExerciseAttempt si besoin
+  
+  errorType     String  // "bug", "user_error", "system_error"
+  description   String?
+  severity      String  @default("low") // "low", "medium", "high"
+  
+  user          User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  
+  createdAt DateTime @default(now())
+}
+
+// ============================================================================
+// NOTES IMPORTANTES
+// ============================================================================
+// 1. @id @default(cuid()) = ID unique basé sur UUID (très sûr)
+// 2. @relation(onDelete: Cascade) = Si un user est supprimé, tout ce qui lui appartient est supprimé
+// 3. @@index = Index pour requêtes rapides (très important pour les performances)
+// 4. @@unique = Garantit l'unicité (ex: un user = un suivi par matière)
+// 5. String @default("{}") = Stocke JSON sous forme de string pour compatibilité SQLite
